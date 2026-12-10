@@ -258,6 +258,64 @@ def test_observatory_entry_name_falls_back_to_investigation():
     assert build._observatory_entry_name(fields) == "IRTF Photometry of Io (no instrument)"
     assert build._observatory_entry_name({}) == "(no instrument)"
 
+# ── Mission years ─────────────────────────────────────────────────────────────
+
+_MISSIONS = {
+    "ended mission": {"name": "Ended Mission", "start_date": "1990-05-01", "stop_date": "1999-02-01"},
+    "active mission": {"name": "Active Mission", "start_date": "2005-08-12", "stop_date": ""},
+}
+
+def _mission_table(inst_name, **col_kwargs):
+    """Build table data for one UV instrument after _add_mission_years()."""
+    fields = _col(single=True, proc=None, wl=None, labels=["Electromagnetic Spectrum:UV"], **col_kwargs)
+    by_instrument = {inst_name: {"A": fields}}
+    build._add_mission_years(by_instrument, _MISSIONS)
+    return build_table_data(by_instrument)
+
+def test_mission_years_replace_the_collections_own_dates():
+    data = _mission_table("Spectrometer (SPEC)", inv=["Ended Mission"], start="1995-01-01T00:00:00Z")
+    assert dict(data.section_tables["Electromagnetic Spectrum"]["UV"]) == {"1990": {"SPEC"}}
+    assert data.category_spans["UV"]["SPEC"] == {"start": 1990, "end": 1999, "ongoing": False}
+
+def test_mission_years_date_a_collection_with_no_dates():
+    data = _mission_table("Spectrometer (SPEC)", inv=["Ended Mission"], start=None)
+    assert dict(data.section_tables["Electromagnetic Spectrum"]["UV"]) == {"1990": {"SPEC"}}
+
+def test_mission_with_no_stop_date_is_ongoing():
+    data = _mission_table("Spectrometer (SPEC)", inv=["Active Mission"])
+    assert data.category_spans["UV"]["SPEC"] == {"start": 2005, "end": None, "ongoing": True}
+
+def test_unknown_mission_keeps_the_collections_own_dates(capsys):
+    data = _mission_table("Spectrometer (SPEC)", inv=["Some Campaign"], start="1983-01-01T00:00:00Z")
+    assert dict(data.section_tables["Electromagnetic Spectrum"]["UV"]) == {"1983": {"SPEC"}}
+    assert "no PDS mission dates for Some Campaign" in capsys.readouterr().out
+
+def test_mission_years_use_the_instruments_investigation_override(monkeypatch):
+    monkeypatch.setattr(build, "INSTRUMENT_TYPE_OVERRIDES",
+                        [{"names": ["Spectrometer (SPEC)"], "investigation": "Ended Mission"}])
+    data = _mission_table("Spectrometer (SPEC)", inv=["Active Mission"])
+    assert data.category_spans["UV"]["SPEC"]["start"] == 1990
+
+# ── Command-line defaults ─────────────────────────────────────────────────────
+
+@pytest.mark.parametrize("flags, interim_labels, years_from", [
+    ([], False, "mission"),
+    (["--interim-labels", "--years", "collection"], True, "collection"),
+])
+def test_main_passes_label_source_and_years(monkeypatch, flags, interim_labels, years_from):
+    """The interim CSV is used only when asked for; years default to the mission's."""
+    passed = {}
+
+    def fake_run_pipeline(targets, **kwargs):
+        passed.update(kwargs)
+        return []
+
+    monkeypatch.setattr(build, "run_pipeline", fake_run_pipeline)
+    monkeypatch.setattr(sys, "argv", ["build.py", "VENUS"] + flags)
+    build.main()
+    assert passed["interim_labels"] is interim_labels
+    assert passed["years_from"] == years_from
+
 # ── _process_target() / main(): CLI safety behavior ────────────────────────────
 
 def test_process_target_raises_clear_error_for_unknown_target():

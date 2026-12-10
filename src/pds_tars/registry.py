@@ -84,7 +84,7 @@ FACILITY_LID_KEY  = "ref_lid_facility"
 # "Section:Category" label, so the registry's two flattened lists line up by
 # position (item N of one goes with item N of the other).
 SORTING_NAMESPACE    = "science_category_sorting"
-SORTING_INST_LID_KEY = f"{SORTING_NAMESPACE}:Instrument_Sorting.{SORTING_NAMESPACE}:instrument_lid"
+SORTING_INST_LID_KEY = f"{SORTING_NAMESPACE}:Instrument_Sorting.{SORTING_NAMESPACE}:sorted_lid"
 SORTING_LABEL_KEY    = f"{SORTING_NAMESPACE}:Instrument_Sorting.{SORTING_NAMESPACE}:science_sorting_label"
 
 # Property keys for instrument context products (not collections).

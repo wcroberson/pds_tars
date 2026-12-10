@@ -1,4 +1,4 @@
-bundle_lid,instrument_lid,science_sorting_label
+bundle_lid,sorted_lid,science_sorting_label
 urn:nasa:pds:cassini-uvis_titan-library,urn:nasa:pds:context:instrument:uvis.co,Electromagnetic Spectrum:UV
 urn:nasa:pds:cassini-uvis_titan-library,urn:nasa:pds:context:instrument:uvis.co,Technique:Imaging
 urn:nasa:pds:cassini-uvis_titan-library,urn:nasa:pds:context:instrument:uvis.co,Technique:Spectroscopy
@@ -57,6 +57,7 @@ urn:nasa:pds:insight_twins,urn:nasa:pds:context:instrument:apss-twins.insight,At
 urn:nasa:pds:insight_twins,urn:nasa:pds:context:instrument:apss-twins.insight,Atmosphere:Temperature & Pressure Profiles
 urn:nasa:pds:insight_vortex,urn:nasa:pds:context:instrument:seis.insight,Additional Categories:Dust
 urn:nasa:pds:irtf_io_photometry,urn:nasa:pds:context:telescope:irtf.3m0,Electromagnetic Spectrum:IR
+urn:nasa:pds:jno.rss.derived,urn:nasa:pds:context:instrument:jno.rss,Particles & Fields:Gravitational Fields
 urn:nasa:pds:jno.rss.raw.jugr,urn:nasa:pds:context:instrument:jno.rss,Particles & Fields:Gravitational Fields
 urn:nasa:pds:juno_jiram,urn:nasa:pds:context:instrument:jiram.jno,Electromagnetic Spectrum:IR
 urn:nasa:pds:juno_jiram,urn:nasa:pds:context:instrument:jiram.jno,Atmosphere:Clouds
@@ -74,6 +75,7 @@ urn:nasa:pds:junocam_atm-ml-calib,urn:nasa:pds:context:instrument:junocam.jno,At
 urn:nasa:pds:junocam_atm-ml-calib,urn:nasa:pds:context:instrument:junocam.jno,Technique:Imaging
 urn:nasa:pds:lowell_uranus-neptune-photometry,urn:nasa:pds:context:telescope:lowell.21in0,Electromagnetic Spectrum:Visual
 urn:nasa:pds:lowell_uranus-neptune-photometry,urn:nasa:pds:context:telescope:lowell.21in0,Atmosphere:Clouds
+urn:nasa:pds:magellan_rss_raw,urn:nasa:pds:context:instrument:mgn.rss,Electromagnetic Spectrum:Radio
 urn:nasa:pds:mars2020_meda,urn:nasa:pds:context:instrument:mars2020.meda,Electromagnetic Spectrum:Visual
 urn:nasa:pds:mars2020_meda,urn:nasa:pds:context:instrument:mars2020.meda,Atmosphere:Temperature & Pressure Profiles
 urn:nasa:pds:mars2020_moxie,urn:nasa:pds:context:instrument:mars2020.moxie,Atmosphere:Atmospheric Composition
@@ -95,6 +97,12 @@ urn:nasa:pds:maven.iuvs.kp,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere
 urn:nasa:pds:maven.iuvs.kp,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Ionosphere
 urn:nasa:pds:maven.iuvs.kp,urn:nasa:pds:context:instrument:iuvs.maven,Technique:Imaging
 urn:nasa:pds:maven.iuvs.kp,urn:nasa:pds:context:instrument:iuvs.maven,Technique:Spectroscopy
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Electromagnetic Spectrum:UV
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Isotopic Ratios
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Atmospheric Composition
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Ionosphere
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Technique:Imaging
+urn:nasa:pds:maven.iuvs.processed,urn:nasa:pds:context:instrument:iuvs.maven,Technique:Spectroscopy
 urn:nasa:pds:maven.iuvs.raw,urn:nasa:pds:context:instrument:iuvs.maven,Electromagnetic Spectrum:UV
 urn:nasa:pds:maven.iuvs.raw,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Isotopic Ratios
 urn:nasa:pds:maven.iuvs.raw,urn:nasa:pds:context:instrument:iuvs.maven,Atmosphere:Atmospheric Composition

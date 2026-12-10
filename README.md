@@ -41,16 +41,24 @@ Add `[dev]` (`pip install -e ".[dev]"`) to also pull in `pytest` for running the
 
 ## Quick start
 
+**For now, add `--interim-labels` to every run.** The tables are sorted by
+labels that PDS bundle labels don't carry yet (as of December 2026). Without
+the option, a run finds no labels and writes tables with no rows. See "How
+categorization works".
+
 ```bash
 # Build Jupiter's table (default target if none given)
-pipeline-build
+pipeline-build --interim-labels
 
 # Build specific targets
-pipeline-build VENUS MARS JUPITER
+pipeline-build VENUS MARS JUPITER --interim-labels
 
 # Any target the PDS registry recognizes works, including moons with their
 # own ATM-node data
-pipeline-build TITAN IO
+pipeline-build TITAN IO --interim-labels
+
+# Once the registry has the labels, no option is needed
+pipeline-build VENUS
 ```
 
 `pipeline-build` is the console script installed by `pip install -e .`
@@ -72,22 +80,28 @@ Each run writes into `tables/<target>/`:
 |---|---|
 | `--node NODE` | Restrict to one PDS node (`ATM`, `PPI`, `GEO`, `NAIF`, ...). Default is `ATM`. Pass `ALL` to include every node — output filenames get an `_allnodes` (or `_<node>`) suffix so they never collide with the default run. |
 | `--diagnostic` | Also write a diagnostic HTML table: a plain interactive category × year table with checkboxes, per-instrument notes, and a full collection detail view per instrument. Not part of the shipped product — useful for auditing what a target's data actually looks like. |
-| `--years {collection,bundle}` | Where each row's years come from: the instrument's science collections inside each bundle (`collection`, the default), or each bundle's own time range (`bundle`). Many bundle labels carry no time range, so `bundle` puts their data under "No Date". |
+| `--years {mission,collection,bundle}` | Where each instrument's years come from: its mission's start and stop dates (`mission`, the default), its science collections inside each bundle (`collection`), or each bundle's own time range (`bundle`). Many bundle labels carry no time range, so `bundle` puts their data under "No Date". |
 | `--targets-from {collection,bundle}` | Which targets' tables an instrument appears on: those its science collections list (`collection`, the default), or those its bundle lists (`bundle`). With `collection`, a collection's parent bundle is read for the sorting labels even if the bundle doesn't list that target. |
+| `--interim-labels` | For testing: sort bundles that have no science sorting labels in the registry yet with the ones in `interim_sorting_labels.csv`. Without it, only labels in the registry are used. See "How categorization works". |
 | `--refresh-contexts` | Force a live re-fetch of the registry's context-product catalog (instruments, spacecraft, investigations, targets) instead of using the on-disk cache. Can take several minutes; the catalog rarely changes, and a target missing from the saved catalog triggers a refresh on its own, so this is rarely needed. |
 
 Example:
 
 ```bash
-# Full picture across every PDS node, plus diagnostic output, for one target
+# Every PDS node, plus diagnostic output, for one target
 pipeline-build SATURN --node ALL --diagnostic
 ```
+
+The interim CSV covers ATM bundles only, so until other nodes' bundles carry
+sorting labels, `--node ALL` and other nodes' tables have rows only for
+instruments in ATM bundles.
 
 ## How categorization works
 
 Instruments are sorted by **science sorting labels** carried on PDS4 bundle
-labels (a sorting dictionary with the namespace `science_category_sorting`).
-Each bundle lists pairs of one `instrument_lid` and one
+labels (a PDS4 discipline dictionary with the namespace
+`science_category_sorting`; its Ingest_LDD file is not part of this repo).
+Each bundle lists pairs of one `sorted_lid` and one
 `science_sorting_label`, and each label is written `Section:Category`:
 
 - `Atmosphere:Clouds`, `Electromagnetic Spectrum:IR`, ... — the instrument
@@ -117,11 +131,32 @@ telescope (or facility) LID in place of an instrument LID.
 - per-instrument fixes (`omitted_instruments`, `instrument_type_overrides`,
   `display_name_overrides`, `collection_date_overrides`).
 
-**Temporary:** until bundle labels in the registry carry the sorting pairs,
-`src/pds_tars/interim_sorting_labels.py` fills them in from
-`interim_sorting_labels.csv` (one row per pair), in the exact form the
-registry will return them. The `bundle-sorting-registry-labels` branch
-removes it.
+**The pairs are read from the registry.** Until bundle labels there carry
+them, a default run finds none, prints a `WARNING:`, and writes tables with no
+rows over any already in `tables/`. For testing in the meantime,
+`--interim-labels` fills the pairs in from
+`src/pds_tars/interim_sorting_labels.csv` (one row per pair), in the exact form
+the registry will return them. A bundle that does have pairs in the registry
+always keeps those. Once every bundle has them, the option, the CSV and
+`interim_sorting_labels.py` can be deleted.
+
+A bundle with no pairs from either source adds no rows, so newly archived data
+doesn't appear until it is labelled. Each run prints how many bundles it read
+and how many had pairs. To add a bundle to the interim CSV, add one row per
+label: `bundle_lid` (no version), `sorted_lid` (the instrument's LID, or the
+telescope's if the bundle names no instrument) and `science_sorting_label`.
+
+## Where the years come from
+
+By default every instrument spans its mission's start and stop years, taken as
+they are from the mission's PDS investigation record. A mission with no stop
+date is shown as ongoing. Some records start at the beginning of the project
+rather than at launch (Voyager's starts in 1972, Galileo's in 1977).
+
+An investigation name on a label is matched to its record by exact name, then
+through the name groups in `pipeline_rules.yaml`, then by leading words. Data
+with no matching record (Huygens Probe and the ground-based campaigns) is
+placed by its own collection dates, and the run prints a `NOTE:` naming it.
 
 ## Layout
 
@@ -134,13 +169,17 @@ src/pds_tars/
     schema.py            pipeline_rules.yaml loader, "Section:Category" parsing, ordering
     render_html.py        HTML table generation (pretty/basic/diagnostic)
     pipeline_rules.yaml    display order, mission metadata, per-instrument overrides
-    interim_sorting_labels.py/.csv   TEMPORARY stand-in for registry sorting labels
+    interim_sorting_labels.py/.csv   TEMPORARY test labels, used only with --interim-labels
 background_images/    per-target background images for the pretty table
 cache/                on-disk registry-catalog caches (see below)
-tables/                output, one subdirectory per target
+tables/                output, one subdirectory per target (see below)
 tests/                pytest suite for the pure/testable functions above
 setup/                environment.yml (conda env spec) + example_build_usage.py
 ```
+
+The tables committed in `tables/` were built in July 2026 by the first version
+of the pipeline, which sorted by rules and dated by collection. A new run
+replaces them.
 
 ## Caching
 

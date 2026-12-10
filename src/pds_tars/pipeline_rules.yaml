@@ -363,7 +363,8 @@ mission_landing_pages:
   - names: ["Mariner 9"]
     url: "https://science.nasa.gov/mission/mariner-9/"
 
-  - names: ["VIKING ORBITER", "Viking", "Viking Lander", "VIKING LANDER", "Viking Orbiters 1 and 2"]
+  - names: ["VIKING ORBITER", "Viking", "Viking Lander", "VIKING LANDER", "Viking Orbiters 1 and 2",
+            "Viking Project"]  # the PDS investigation record's name, where its dates come from
     canonical_name: "Viking"
     url: "https://science.nasa.gov/mission/viking/"
 

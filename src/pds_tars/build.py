@@ -6,9 +6,13 @@ sorting pairs (one instrument LID + one category label per pair) to place its
 instruments in categories, and writes the category × observation-year tables
 to pds_tars/tables/.
 
-By default, years come from the instrument's science collections inside
-each bundle, sorted by that bundle's pairs. With --years bundle, they come
-instead from each bundle's own Time_Coordinates.
+By default, an instrument's years are its mission's start and stop years, from
+the PDS investigation record. With --years collection, they come instead from
+the instrument's science collections inside each bundle, and with --years
+bundle, from each bundle's own Time_Coordinates.
+
+The sorting pairs are read from the registry. With --interim-labels, bundles
+the registry has no pairs for get them from interim_sorting_labels.csv.
 
 Every target gets its own subdirectory (tables/<target>/, lowercased) holding
 both node variants together. Filenames are prefixed with <target> plus a node
@@ -37,8 +41,8 @@ A bundle or collection naming no instrument is listed under its observing
 system (or investigation), sorted by pairs whose LID is its telescope or
 facility.
 
-Run with:  .venv/bin/python pds_tars/build.py [TARGET ...] [--diagnostic] [--node NODE] [--years {bundle,collection}]
-               [--targets-from {bundle,collection}] [--refresh-contexts]
+Run with:  pipeline-build [TARGET ...] [--diagnostic] [--node NODE] [--years {mission,collection,bundle}]
+               [--targets-from {bundle,collection}] [--interim-labels] [--refresh-contexts]
 """
 
 import argparse
@@ -59,10 +63,10 @@ from pds_tars.registry import (
     build_context, build_instrument_name_cache, build_investigation_cache,
     instrument_components, collection_fields, bundle_fields, clamp_to_investigation_dates,
     is_science_collection, is_ancillary_purpose, abbreviate, to_initials, scalar,
-    investigation_identity, latest_versions, sorting_labels, parent_bundle_lids,
+    investigation_identity, investigation_date_bounds, latest_versions, sorting_labels, parent_bundle_lids,
     instrument_names_by_lid, normalized_lids, fetch_products, bundles_by_lid, bare_lid,
     TITLE_KEY, NODE_KEY, CURRENT_YEAR, BUNDLE_QUERY_FIELDS, COLLECTION_QUERY_FIELDS,
-    PipelineError,
+    SORTING_INST_LID_KEY, PipelineError,
 )
 from pds_tars.interim_sorting_labels import add_interim_sorting_labels
 from pds_tars.render_html import write_diagnostic_html_table, write_pretty_html_table, write_basic_html_table
@@ -77,13 +81,15 @@ OUTPUT_DIR = os.path.join(_PROJECT_ROOT, "tables")
 # ── Pipeline configuration ─────────────────────────────────────────────────────
 
 # When True, drop collections whose purpose is entirely ancillary
-# (Engineering, Observation Geometry, Calibration, Navigation). Applies only
-# with --years collection or --targets-from collection, the modes that read
-# collections.
+# (Engineering, Observation Geometry, Calibration, Navigation). Applies in
+# every mode that reads collections - all but --years bundle with
+# --targets-from bundle.
 SCIENCE_ONLY = True
 
-# Where the table's years come from: each bundle's own Time_Coordinates, or
-# the Time_Coordinates of the instrument's collections inside each bundle.
+# Where the table's years come from: the start and stop dates of the
+# instrument's mission, the Time_Coordinates of the instrument's collections
+# inside each bundle, or each bundle's own Time_Coordinates.
+YEARS_FROM_MISSION = "mission"
 YEARS_FROM_BUNDLE = "bundle"
 YEARS_FROM_COLLECTION = "collection"
 
@@ -300,6 +306,66 @@ def _split_by_ground_based(data, ground_based_abbrs, main_categories, gb_categor
     return main, gb
 
 
+def _entry_years(fields):
+    """Returns the years one entry covers in the table.
+
+    Args:
+        fields (dict): one entry's fields. "mission_years", when present (see
+              _add_mission_years()), is used instead of the entry's own
+              start/stop.
+
+    Returns (tuple):
+        (start year or None, stop year or None, ongoing): ongoing is True when
+        the mission has no stop year yet, or the entry's own stop is in the
+        future.
+    """
+    if fields.get("mission_years"):
+        start_year, stop_year = fields["mission_years"]
+        return start_year, stop_year, stop_year is None
+    if fields["start"] is None:
+        return None, None, False
+    stop_raw = fields.get("stop")
+    stop_year = int(stop_raw[:4]) if stop_raw else None
+    return int(fields["start"][:4]), stop_year, stop_year is not None and stop_year > CURRENT_YEAR
+
+
+def _add_mission_years(by_instrument, investigation_cache):
+    """Gives every entry its mission's start and stop years, as "mission_years".
+
+    The mission is the entry's investigation, or the instrument's
+    "investigation" override in pipeline_rules.yaml's
+    instrument_type_overrides. Its years are the start and stop dates on the
+    PDS investigation record, as PDS gives them. An entry whose investigation
+    has no such record (e.g. a ground-based observing campaign named
+    differently on its label) keeps its own dates, with a printed note.
+    Mutates by_instrument's entries in place.
+
+    Args:
+        by_instrument (dict): instrument display name -> {entry title: fields}.
+        investigation_cache (dict): from build_investigation_cache().
+    """
+    investigation_overrides = {}
+    for override in INSTRUMENT_TYPE_OVERRIDES:
+        if "investigation" in override:
+            for name in override.get("names", []):
+                investigation_overrides[name] = override["investigation"]
+
+    undated_missions = set()
+    for inst_name, entries in by_instrument.items():
+        for fields in entries.values():
+            investigation = investigation_overrides.get(inst_name)
+            if investigation is None and fields.get("investigation"):
+                investigation = fields["investigation"][0]
+            bounds = investigation_date_bounds(investigation, investigation_cache)
+            if bounds is None:
+                undated_missions.add(investigation or "(no investigation named)")
+            else:
+                fields["mission_years"] = bounds
+    if undated_missions:
+        print(f"  NOTE: no PDS mission dates for {', '.join(sorted(undated_missions))}; "
+              f"using the data's own dates instead.")
+
+
 def build_table_data(by_instrument, planet=None, investigation_cache=None):
     """Builds all data structures needed by the output writers from by_instrument.
 
@@ -308,8 +374,10 @@ def build_table_data(by_instrument, planet=None, investigation_cache=None):
 
     Each entry's rows are its "science_sorting_labels" - the "Section:Category"
     labels its bundle's sorting pairs give that instrument - and its year is
-    the entry's own start year. An entry is one of the instrument's
-    collections inside a bundle, or with --years bundle, the bundle itself.
+    its mission's start year when it carries "mission_years" (see
+    _add_mission_years()), else the entry's own start year. An entry is one of
+    the instrument's collections inside a bundle, or with --years bundle, the
+    bundle itself.
     Sections and rows are whatever the labels name; pipeline_rules.yaml's
     display_order only orders them. Labels in the TECHNIQUE_SECTION (e.g.
     "Technique:Imaging") make no rows - they become the instrument's
@@ -438,7 +506,8 @@ def build_table_data(by_instrument, planet=None, investigation_cache=None):
         abbr = _get_abbr(inst_name, name_to_abbr, abbr_used, display_name_map)
 
         for fields in entries.values():
-            year = "No Date" if fields["start"] is None else fields["start"][:4]
+            start_year, stop_year, ongoing_now = _entry_years(fields)
+            year = "No Date" if start_year is None else str(start_year)
 
             for inv in (fields.get("investigation") or []):
                 abbr_to_missions[abbr].add(inv)
@@ -464,10 +533,6 @@ def build_table_data(by_instrument, planet=None, investigation_cache=None):
                 category_collection_counts[cat][abbr] += 1
 
             if year != "No Date" and cats_hit:
-                start_year = int(year)
-                stop_raw  = fields.get("stop")
-                stop_year = int(stop_raw[:4]) if stop_raw else None
-                ongoing_now = stop_year is not None and stop_year > CURRENT_YEAR
                 for cat in cats_hit:
                     span = category_spans[cat].setdefault(
                         abbr, {"start": start_year, "end": None, "ongoing": False}
@@ -719,7 +784,8 @@ def _add_instrument_entries(by_instrument, title, fields, inst_lids, labels,
 def _process_target(target_name, context, client, node_filter, node_suffix,
                     inst_name_cache, spacecraft_ids, facility_ids, investigation_cache,
                     omitted_lower, peppi_name_overrides, diagnostic,
-                    years_from=YEARS_FROM_COLLECTION, targets_from=TARGETS_FROM_COLLECTION):
+                    years_from=YEARS_FROM_MISSION, targets_from=TARGETS_FROM_COLLECTION,
+                    interim_labels=False):
     """Queries, categorizes, and writes output for one target.
 
     Raises rather than handling a failure: PipelineError for a known cause
@@ -750,14 +816,18 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
               bodies Peppi doesn't expose under their plain name (see
               peppi_name_overrides in main()).
         diagnostic (bool): whether to also write the diagnostic outputs.
-        years_from (string): YEARS_FROM_BUNDLE to date each entry by its
-              bundle's Time_Coordinates, or YEARS_FROM_COLLECTION to date it by
-              each of the instrument's science collections inside the bundle.
+        years_from (string): YEARS_FROM_MISSION to date each of the
+              instrument's science collections by its mission's start and stop
+              years, YEARS_FROM_COLLECTION to date it by its own
+              Time_Coordinates, or YEARS_FROM_BUNDLE to make each bundle one
+              entry, dated by the bundle's Time_Coordinates.
         targets_from (string): TARGETS_FROM_BUNDLE to place an instrument on
               this target when its bundle lists the target, or
               TARGETS_FROM_COLLECTION to place it when one of its science
               collections does (the collection's parent bundle is then read
               for the pairs, whatever targets the bundle lists).
+        interim_labels (bool): whether bundles the registry has no sorting
+              pairs for get them from interim_sorting_labels.csv.
     """
     peppi_name = peppi_name_overrides.get(target_name, target_name)
     if not hasattr(context.TARGETS, peppi_name):
@@ -796,9 +866,9 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
         BUNDLE_QUERY_FIELDS, saved_as=f"{target_key}_bundles"))
 
     # list of (peppi Product, fields dict): the target's science collections,
-    # every node - read only when years or targets come from collections.
+    # every node - read unless years and targets both come from bundles.
     all_node_collections = []
-    if years_from == YEARS_FROM_COLLECTION or targets_from == TARGETS_FROM_COLLECTION:
+    if years_from != YEARS_FROM_BUNDLE or targets_from == TARGETS_FROM_COLLECTION:
         target_collections_found = fetch_products(
             lambda: pep.Products(client).has_target(body_target.lid).collections(),
             COLLECTION_QUERY_FIELDS, saved_as=f"{target_key}_collections")
@@ -834,8 +904,14 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
         for lid in missing:
             print(f"  NOTE: parent bundle {lid} is not in the registry - its collections get no sorting pairs")
 
-    interim_count = add_interim_sorting_labels(target_bundles)
-    print(f"Bundles : {len(target_bundles)}  ({interim_count} given interim sorting labels)")
+    registry_count = sum(1 for bundle in target_bundles if bundle.properties.get(SORTING_INST_LID_KEY))
+    print(f"Bundles : {len(target_bundles)}  ({registry_count} with science sorting pairs in the registry)")
+    if interim_labels:
+        interim_count = add_interim_sorting_labels(target_bundles)
+        print(f"Interim labels : {interim_count} bundles given sorting pairs from the interim CSV")
+    elif target_bundles and not registry_count:
+        print("  WARNING: none of these bundles has science sorting pairs in the registry, so the "
+              "table will have no rows. Use --interim-labels to sort with the interim CSV instead.")
 
     by_instrument = defaultdict(dict)
 
@@ -863,7 +939,7 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
 
     # dict: bundle LID -> {normalized LID: labels}, and bundle LID -> fields
     # dict, for every bundle that passes node_filter - read again below when
-    # dating by collection.
+    # the entries are collections.
     labels_by_bundle = {}
     fields_by_bundle = {}
 
@@ -896,11 +972,11 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
                 _add_instrument_entries(by_instrument, title, fields, fields["instrument_lid"] or [], labels,
                                         inst_name_cache, spacecraft_ids, facility_ids)
 
-    # Dating by collection: each of the instrument's science collections is its
-    # own entry, sorted by the pairs on the bundle (or bundles) it belongs to.
+    # Unless dating by bundle, each of the instrument's science collections is
+    # its own entry, sorted by the pairs on the bundle (or bundles) it belongs to.
     # Only the collection's own instruments get entries, so one instrument's
     # collection doesn't date another instrument named in the same bundle.
-    if years_from == YEARS_FROM_COLLECTION:
+    if years_from != YEARS_FROM_BUNDLE:
         for col, fields in target_collections:
             # dict: normalized LID -> labels, merged across every parent
             # bundle read above
@@ -931,9 +1007,14 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
     for inst_name in [name for name in by_instrument if name.lower() in omitted_lower]:
         del by_instrument[inst_name]
 
+    if years_from == YEARS_FROM_MISSION:
+        _add_mission_years(by_instrument, investigation_cache)
+
+    # What one entry is, for the printed counts and the chips' count badges.
+    entry_unit = "bundle" if years_from == YEARS_FROM_BUNDLE else "collection"
     total_entries = sum(len(entries) for entries in by_instrument.values())
     print(f"Instruments : {len(by_instrument)}")
-    print(f"Entries : {total_entries} {years_from}s  (a {years_from} naming several "
+    print(f"Entries : {total_entries} {entry_unit}s  (a {entry_unit} naming several "
           f"instruments counts once per instrument)\n")
     if not by_instrument:
         print(f"  WARNING: zero instruments found for {target_label} with node filter "
@@ -997,7 +1078,7 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
         gb_section_tables=gb_section_tables,
         gb_category_spans=gb_category_spans,
         gb_category_collection_counts=gb_category_collection_counts,
-        count_unit=years_from,
+        count_unit=entry_unit,
     )
     basic_path = os.path.join(target_dir,
                                f"{file_prefix}_integrated_archive_basic.html")
@@ -1053,7 +1134,8 @@ def _process_target(target_name, context, client, node_filter, node_suffix,
 # ── Pipeline orchestration ──────────────────────────────────────────────────────
 
 def run_pipeline(targets, diagnostic=False, node="ATM", refresh_contexts=False,
-                 years_from=YEARS_FROM_COLLECTION, targets_from=TARGETS_FROM_COLLECTION):
+                 years_from=YEARS_FROM_MISSION, targets_from=TARGETS_FROM_COLLECTION,
+                 interim_labels=False):
     """Runs the full pipeline for one or more targets.
 
     Holds every step main() used to run inline, taking plain arguments
@@ -1065,8 +1147,8 @@ def run_pipeline(targets, diagnostic=False, node="ATM", refresh_contexts=False,
     its own process.
 
     For each target:
-      1. Queries the PDS registry for the target's bundles (and, with
-         years_from or targets_from set to collection, its science
+      1. Queries the PDS registry for the target's bundles (and, unless
+         years_from and targets_from are both set to bundle, its science
          collections too, plus any of their parent bundles the target's
          bundle query didn't return).
       2. Groups them by instrument and reads each bundle's science sorting
@@ -1087,10 +1169,13 @@ def run_pipeline(targets, diagnostic=False, node="ATM", refresh_contexts=False,
               catalog (instruments, spacecraft, etc.) instead of using the
               on-disk cache in pds_tars/cache/context_cache.json.
               This re-downloads the full catalog and can take several minutes.
-        years_from (string): YEARS_FROM_COLLECTION (default) or
-              YEARS_FROM_BUNDLE - see _process_target().
+        years_from (string): YEARS_FROM_MISSION (default),
+              YEARS_FROM_COLLECTION or YEARS_FROM_BUNDLE - see
+              _process_target().
         targets_from (string): TARGETS_FROM_COLLECTION (default) or
               TARGETS_FROM_BUNDLE - see _process_target().
+        interim_labels (bool): sort bundles that have no sorting pairs in the
+              registry yet with the ones in interim_sorting_labels.csv.
 
     Returns (list of strings):
         target names (from targets) that failed, in the order queued;
@@ -1157,7 +1242,7 @@ def run_pipeline(targets, diagnostic=False, node="ATM", refresh_contexts=False,
                 inst_name_cache, spacecraft_ids, facility_ids, investigation_cache,
                 omitted_lower, peppi_name_overrides,
                 diagnostic=diagnostic, years_from=years_from,
-                targets_from=targets_from,
+                targets_from=targets_from, interim_labels=interim_labels,
             )
         except PipelineError as exc:
             # A known cause outside the code (unknown target, registry down
@@ -1213,11 +1298,12 @@ def main():
     )
     parser.add_argument(
         "--years",
-        choices=[YEARS_FROM_BUNDLE, YEARS_FROM_COLLECTION],
-        default=YEARS_FROM_COLLECTION,
-        help="Where the table's years come from: the time ranges of each "
-             "instrument's science collections inside the bundle (collection, "
-             "the default), or each bundle's own time range (bundle). "
+        choices=[YEARS_FROM_MISSION, YEARS_FROM_COLLECTION, YEARS_FROM_BUNDLE],
+        default=YEARS_FROM_MISSION,
+        help="Where the table's years come from: the start and stop dates of "
+             "each instrument's mission (mission, the default), the time "
+             "ranges of its science collections inside the bundle "
+             "(collection), or each bundle's own time range (bundle). "
              "Categories come from the bundle's science sorting pairs either way.",
     )
     parser.add_argument(
@@ -1229,6 +1315,14 @@ def main():
              "default), or those its bundle lists (bundle). With collection, "
              "each collection's parent bundle is read for the sorting pairs "
              "even when that bundle doesn't list the target.",
+    )
+    parser.add_argument(
+        "--interim-labels",
+        action="store_true",
+        help="For testing until bundle labels in the registry carry science "
+             "sorting pairs: take the pairs from interim_sorting_labels.csv "
+             "for every bundle that has none in the registry. By default only "
+             "the registry's pairs are used.",
     )
     parser.add_argument(
         "--refresh-contexts",
@@ -1244,6 +1338,7 @@ def main():
     failed_targets = run_pipeline(
         targets, diagnostic=args.diagnostic, node=args.node, refresh_contexts=args.refresh_contexts,
         years_from=args.years, targets_from=args.targets_from,
+        interim_labels=args.interim_labels,
     )
 
     if failed_targets:

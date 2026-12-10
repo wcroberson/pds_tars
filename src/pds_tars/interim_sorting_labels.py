@@ -2,16 +2,17 @@
 interim_sorting_labels.py - TEMPORARY stand-in for the science sorting pairs
 that ATM bundle labels will carry once the sorting dictionary is in place.
 
-Until then, the registry returns no sorting pairs for any bundle. This module
-fills them in from interim_sorting_labels.csv (one row per pair: bundle LID,
-instrument LID, science sorting label), written into each bundle's properties
+Until then, the registry returns no sorting pairs for any bundle. With
+--interim-labels, this module fills them in from interim_sorting_labels.csv (one row per pair: bundle LID,
+instrument (or telescope) LID, science sorting label), written into each bundle's properties
 under the same keys and in the same two-list shape the registry will return:
 SORTING_INST_LID_KEY and SORTING_LABEL_KEY, where item N of one list goes with
 item N of the other.
 
 Everything downstream reads those keys as if the registry had returned them.
 Once real bundle labels carry the pairs, delete this module, its CSV (and the
-CSV's entry in pyproject.toml's package-data), and its one call in build.py.
+CSV's entry in pyproject.toml's package-data), and the --interim-labels option
+in build.py.
 """
 
 import csv
@@ -33,7 +34,7 @@ def _load_pairs():
     pairs = defaultdict(list)
     with open(INTERIM_LABELS_PATH, newline="", encoding="utf-8") as fh:
         for row in csv.DictReader(fh):
-            pairs[row["bundle_lid"]].append((row["instrument_lid"], row["science_sorting_label"]))
+            pairs[row["bundle_lid"]].append((row["sorted_lid"], row["science_sorting_label"]))
     return pairs
 
 

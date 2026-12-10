@@ -11,8 +11,10 @@ directory): pip install -e .
 from pds_tars.build import run_pipeline
 
 # Same options as the CLI (see README.md's Options table): targets, diagnostic,
-# node, refresh_contexts all default the same way argparse does.
-failed_targets = run_pipeline(["VENUS"], diagnostic=True)
+# node, years_from, targets_from, interim_labels and refresh_contexts all default
+# the same way argparse does. interim_labels=True is needed until bundle labels in
+# the registry carry science sorting labels.
+failed_targets = run_pipeline(["VENUS"], diagnostic=True, interim_labels=True)
 
 if failed_targets:
     print(f"Failed: {', '.join(failed_targets)}")
